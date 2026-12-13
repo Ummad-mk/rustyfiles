@@ -5744,12 +5744,6 @@ fn advanced(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
     out
 }
 
-fn open_url(url: &'static str) {
-    std::thread::spawn(move || {
-        let _ = rf_win::shell::open(std::path::Path::new(url));
-    });
-}
-
 /// Update status and the button that fits it (Settings → About).
 fn update_card(p: &Palette, s: &Settings) -> AnyElement {
     use crate::installer::State;
@@ -5768,7 +5762,7 @@ fn update_card(p: &Palette, s: &Settings) -> AnyElement {
         State::Failed(e) => format!("{} {e}", t!("Denetlenemedi:")),
     };
     let control = match state {
-        State::NotInstalled => button("upd-web", p, t!("Sürümler sayfası"), |_, _| open_url(RELEASES_URL)),
+        State::NotInstalled => button("upd-web", p, t!("Sürümler sayfası"), |_, cx| cx.open_url(RELEASES_URL)),
         // (the app's own page in the Store, Store ID 9N240DPGLG00: its updates are offered there)
         State::Store => h_flex()
             .gap_2()
@@ -5776,9 +5770,9 @@ fn update_card(p: &Palette, s: &Settings) -> AnyElement {
                 check_updates_now(cx);
                 window.refresh();
             }))
-            .child(button("upd-store", p, t!("Microsoft Store'da aç"), |_, _| open_url(STORE_PAGE)))
+            .child(button("upd-store", p, t!("Microsoft Store'da aç"), |_, cx| cx.open_url(STORE_PAGE)))
             .into_any_element(),
-        State::StoreUpdate => button("upd-store", p, t!("Microsoft Store'da aç"), |_, _| open_url(STORE_PAGE)),
+        State::StoreUpdate => button("upd-store", p, t!("Microsoft Store'da aç"), |_, cx| cx.open_url(STORE_PAGE)),
         // Looking again stays possible here too: a release that came out after the download is taken instead, so the one restart
         // lands on the newest version (the user, 2026-12-08: "there is no button to check again once a new version was found")
         State::Ready(_) => h_flex()
@@ -5971,13 +5965,13 @@ fn about(p: &Palette, cx: &mut App) -> Vec<AnyElement> {
         ),
         update_card(p, &s),
         section(p, "GitHub"),
-        link_row(p, "gh-star", L::Star, t!("GitHub'da yıldız ver"), Some(t!("rustyfiles işinize yarıyorsa başkalarının da bulmasına yardım eder.")), |_, _| open_url(REPO_URL)),
-        link_row(p, "coffee", L::Coffee, t!("Geliştiriciye bir kahve ısmarla"), Some(t!("rustyfiles'ı tek başıma geliştiriyorum; her destek, devam etmeme yardım eder.")), |_, _| open_url(crate::installer::DONATE)),
-        link_row(p, "gh-issue", L::MessageSquare, t!("Hata bildir ya da öneride bulun"), None, |_, _| open_url(ISSUES_URL)),
-        link_row(p, "gh-notes", L::ScrollText, t!("Sürüm notları"), None, |_, _| open_url(RELEASES_URL)),
+        link_row(p, "gh-star", L::Star, t!("GitHub'da yıldız ver"), Some(t!("rustyfiles işinize yarıyorsa başkalarının da bulmasına yardım eder.")), |_, cx| cx.open_url(REPO_URL)),
+        link_row(p, "coffee", L::Coffee, t!("Geliştiriciye bir kahve ısmarla"), Some(t!("rustyfiles'ı tek başıma geliştiriyorum; her destek, devam etmeme yardım eder.")), |_, cx| cx.open_url(crate::installer::DONATE)),
+        link_row(p, "gh-issue", L::MessageSquare, t!("Hata bildir ya da öneride bulun"), None, |_, cx| cx.open_url(ISSUES_URL)),
+        link_row(p, "gh-notes", L::ScrollText, t!("Sürüm notları"), None, |_, cx| cx.open_url(RELEASES_URL)),
         section(p, t!("Topluluk")),
-        link_row(p, "site", L::Globe, t!("Web sitesi"), Some("rustyfiles.com"), |_, _| open_url(SITE_URL)),
-        link_row(p, "discord", L::Users, t!("Discord sunucusu"), Some(t!("Soru sor, fikir paylaş, yeni sürümlerden haberdar ol.")), |_, _| open_url(DISCORD_URL)),
+        link_row(p, "site", L::Globe, t!("Web sitesi"), Some("rustyfiles.com"), |_, cx| cx.open_url(SITE_URL)),
+        link_row(p, "discord", L::Users, t!("Discord sunucusu"), Some(t!("Soru sor, fikir paylaş, yeni sürümlerden haberdar ol.")), |_, cx| cx.open_url(DISCORD_URL)),
         div()
             .px_1()
             .text_xs()
@@ -5999,7 +5993,7 @@ fn about(p: &Palette, cx: &mut App) -> Vec<AnyElement> {
             L::Image,
             "Icons8",
             Some("icons8.com"),
-            |_, _| open_url("https://icons8.com/icon/Ey9jEx96rxU0/undo"),
+            |_, cx| cx.open_url("https://icons8.com/icon/Ey9jEx96rxU0/undo"),
         ),
         expander(
             "libs",
