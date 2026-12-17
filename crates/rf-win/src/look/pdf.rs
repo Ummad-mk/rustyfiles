@@ -13,8 +13,10 @@ use windows::core::HSTRING;
 
 use crate::thumbs::Bgra;
 
-/// Widest page we render (physical pixels); wider requests are capped.
+/// Widest page we render for previews and thumbnails (physical pixels).
 pub const MAX_WIDTH: u32 = 4096;
+/// Widest page we render for document exports (issue 3407: e.g. A4 at 600 DPI is 4961 px wide).
+pub const MAX_EXPORT_WIDTH: u32 = 16384;
 
 /// An open PDF.
 pub struct Pdf {
@@ -76,12 +78,21 @@ impl Pdf {
         Ok((s.Width, s.Height))
     }
 
-    /// Renders page `index` (0-based) `width` pixels wide, on white.
+    /// Renders page `index` (0-based) `width` pixels wide, on white (capped at [`MAX_WIDTH`] for previews).
     pub fn render(&self, index: u32, width: u32) -> anyhow::Result<Bgra> {
+        self.render_with_max(index, width, MAX_WIDTH)
+    }
+
+    /// Renders page `index` (0-based) `width` pixels wide for export, allowing up to [`MAX_EXPORT_WIDTH`] (issue 3407).
+    pub fn render_export(&self, index: u32, width: u32) -> anyhow::Result<Bgra> {
+        self.render_with_max(index, width, MAX_EXPORT_WIDTH)
+    }
+
+    fn render_with_max(&self, index: u32, width: u32, max_width: u32) -> anyhow::Result<Bgra> {
         let page = self.doc.GetPage(index)?;
         let stream = InMemoryRandomAccessStream::new()?;
         let opts = PdfPageRenderOptions::new()?;
-        opts.SetDestinationWidth(width.clamp(16, MAX_WIDTH))?;
+        opts.SetDestinationWidth(width.clamp(16, max_width))?;
         page.RenderWithOptionsToStreamAsync(&stream, &opts)?.join()?;
         let size = u32::try_from(stream.Size()?).map_err(|_| anyhow!("page image too large"))?;
         let reader = DataReader::CreateDataReader(&stream.GetInputStreamAt(0)?)?;

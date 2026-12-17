@@ -107,8 +107,25 @@ pub fn pictures_to_pdfs(sources: &[PathBuf], options: &PictureOptions, cancel: &
     out
 }
 
-/// The most pixels wide a page is rendered, whatever the dots an inch asked for (Windows' engine's own limit is the same).
-const MAX_PAGE_WIDTH: u32 = crate::look::pdf::MAX_WIDTH;
+/// Total-pixel budget for PDF-to-image exports (100 MP, ~400 MB BGRA), allowing 600 DPI A4 (~35 MP) without hitting the
+/// 4096 px preview width cap (issue 3407).
+const MAX_EXPORT_PIXELS: u64 = 100_000_000;
+
+fn export_width(w_dip: f32, h_dip: f32, dpi: u32) -> u32 {
+    let scale = dpi as f64 / 96.0;
+    let w = (w_dip.max(1.0) as f64 * scale).round().max(16.0);
+    let h = (h_dip.max(1.0) as f64 * scale).round().max(16.0);
+    let max_w = crate::look::pdf::MAX_EXPORT_WIDTH as f64;
+    let mut cap = 1.0_f64;
+    if w > max_w {
+        cap = cap.min(max_w / w);
+    }
+    let pixels = w * h;
+    if pixels > MAX_EXPORT_PIXELS as f64 {
+        cap = cap.min((MAX_EXPORT_PIXELS as f64 / pixels).sqrt());
+    }
+    (w * cap).floor().clamp(16.0, max_w) as u32
+}
 
 /// What became of one PDF turned into pictures.
 pub struct PagesOutcome {
@@ -150,9 +167,9 @@ pub fn pdf_pages(
                 if cancel.load(Ordering::Relaxed) {
                     break;
                 }
-                let (w_dip, _) = pdf.page_size(i)?;
-                let width = ((w_dip / 96.0 * dpi as f32).round() as u32).clamp(16, MAX_PAGE_WIDTH);
-                let page = pdf.render(i, width)?;
+                let (w_dip, h_dip) = pdf.page_size(i)?;
+                let width = export_width(w_dip, h_dip, dpi);
+                let page = pdf.render_export(i, width)?;
                 let mut rgba = page.data;
                 for px in rgba.chunks_exact_mut(4) {
                     px.swap(0, 2);
@@ -246,5 +263,15 @@ mod tests {
         assert_eq!(each.len(), 2);
         assert_eq!(each[0].result.as_ref().unwrap(), &dir.join("img10.pdf"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn export_width_allows_600_dpi_a4_and_caps_huge_pages_by_pixel_budget() {
+        // A4 in DIPs (1/96 in): 8.27" x 11.69" -> ~793.7 x 1122.5 DIPs. At 600 DPI -> ~4961 x 7016 px (~34.8 MP).
+        let a4_w = export_width(793.7, 1122.5, 600);
+        assert_eq!(a4_w, 4961);
+        // Very large poster: capped by MAX_EXPORT_PIXELS (100 MP) rather than a 4096 px width wall.
+        let huge_w = export_width(4000.0, 4000.0, 600);
+        assert!(huge_w > 4096 && (huge_w as u64) * (huge_w as u64) <= MAX_EXPORT_PIXELS);
     }
 }
