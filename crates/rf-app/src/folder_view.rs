@@ -8638,13 +8638,23 @@ impl FolderView {
         self.name_fixed(cx).unwrap_or_else(|| 180. + self.spare_width(cx))
     }
 
+    /// Whether the folder sits under an active Windows cloud sync root (#3437).
+    /// Disconnected folders (e.g. an uninstalled cloud client or a copied folder) still carry
+    /// stale reparse/pinned attributes on disk, so we only surface sync status inside live roots.
+    fn in_active_sync_root(&self, cx: &App) -> bool {
+        let Some(path) = self.location().path() else { return false };
+        let places = self.places.read(cx);
+        places.extras_loaded
+            && places.cloud.iter().any(|c| !c.title.starts_with("WSL:") && path_in_sync_root(path, &c.path))
+    }
+
     /// Which Details columns show: the ones turned on that make sense here (git inside a
     /// repository, sync with cloud files, location in search), then as many as fit the pane
     /// in priority order — the name column keeps at least 180 px.
     fn visible_cols(&self, cx: &App) -> Cols {
         let c = self.col_prefs(cx);
         const PINNED: u32 = 0x80000;
-        let cloud = c.sync && self.location().path().is_some() && {
+        let cloud = c.sync && self.in_active_sync_root(cx) && {
             match self.cloud_cache.get() {
                 Some((g, any)) if g == self.entries_gen => any,
                 _ => {
@@ -9277,6 +9287,7 @@ impl FolderView {
         let age_badge_text = px(f32::from(list_text).min(age_badge_h - 4.));
         let age_badge_w = px((f32::from(age_badge_text) * 4.2).max(56.));
         let (col_tags, col_git, col_sync) = (vis.tags, vis.git, vis.sync);
+        let sync_active = col_sync || self.in_active_sync_root(cx);
         // columns for Windows properties: None (and nothing else below runs) when the user has added none
         let prop_ctx = self.props_row_ctx(cx);
         // the marks of a compared split tab (Shift+F2)
@@ -9461,7 +9472,7 @@ impl FolderView {
                     .children(state.map(|(ic, color, _)| Icon::new(ic).size(px(14.)).text_color(color)))
                     .children(state.map(|(_, _, label)| Self::held_text(label, cx)))
             });
-            let cloud_badge = if col_sync { None } else {
+            let cloud_badge = if col_sync || !sync_active { None } else {
                 const PINNED: u32 = 0x80000;
                 let (icon, color, tip) = if e.is_cloud_placeholder() {
                     (Some(L::Cloud), p.accent, t!("Yalnızca çevrimiçi"))
@@ -14432,4 +14443,23 @@ mod rtl_lines_tests {
         assert_eq!(stuck.len(), 2, "{stuck:?}");
         assert_eq!(stuck[0], "اب");
     }
+
+    #[test]
+    fn disconnected_local_folders_are_outside_active_sync_roots() {
+        use std::path::Path;
+        let root = Path::new(r"C:\Users\me\OneDrive");
+        assert!(super::path_in_sync_root(root, root));
+        assert!(super::path_in_sync_root(Path::new(r"c:\users\me\onedrive\Docs"), root));
+        assert!(!super::path_in_sync_root(Path::new(r"C:\Users\me\OneDriveBackup\Docs"), root));
+        assert!(!super::path_in_sync_root(Path::new(r"C:\Users\me\Desktop"), root));
+    }
+}
+
+fn path_in_sync_root(path: &Path, root: &Path) -> bool {
+    let mut pc = path.components();
+    root.components().all(|rc| {
+        pc.next().is_some_and(|c| {
+            c.as_os_str().to_string_lossy().eq_ignore_ascii_case(&rc.as_os_str().to_string_lossy())
+        })
+    })
 }
